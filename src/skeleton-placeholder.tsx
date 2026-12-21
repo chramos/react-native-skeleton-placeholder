@@ -10,7 +10,6 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
 
 const WINDOW_WIDTH = Dimensions.get('window').width;
 
@@ -127,8 +126,8 @@ const SkeletonPlaceholder: React.FC<SkeletonPlaceholderProps> & {
   if (!layout?.width || !layout.height)
     return <View onLayout={(event) => setLayout(event.nativeEvent.layout)}>{placeholders}</View>;
 
-  // https://github.com/react-native-linear-gradient/react-native-linear-gradient/issues/358
-  // to make transparent gradient we need to use original color with alpha
+  // Use the highlight color with zero alpha (instead of `transparent`) so the
+  // gradient fades smoothly without a grey band on every platform.
 
   return (
     <MaskedView style={{height: layout.height, width: layout.width}} maskElement={placeholders}>
@@ -136,9 +135,12 @@ const SkeletonPlaceholder: React.FC<SkeletonPlaceholderProps> & {
 
       {isAnimationReady && highlightColor !== undefined && transparentColor !== undefined && (
         <Animated.View style={animatedGradientStyle}>
-          <LinearGradient
-            {...getGradientProps(shimmerWidth)}
-            colors={[transparentColor, highlightColor, transparentColor]}
+          <View
+            style={getGradientStyle(shimmerWidth, [
+              transparentColor,
+              highlightColor,
+              transparentColor,
+            ])}
           />
         </Animated.View>
       )}
@@ -149,11 +151,17 @@ const SkeletonPlaceholder: React.FC<SkeletonPlaceholderProps> & {
 SkeletonPlaceholder.Item = (props) => <View style={getItemStyle(props)}>{props.children}</View>;
 SkeletonPlaceholder.Item.displayName = 'SkeletonPlaceholderItem';
 
-const getGradientProps = (width) => ({
-  start: {x: 0, y: 0},
-  end: {x: 1, y: 0},
-  style: {...StyleSheet.absoluteFillObject, width},
-});
+// Native CSS gradient (React Native New Architecture, 0.76+). Both keys are set so it works on
+// versions that only support the `experimental_` prefix and on versions where it is stable.
+const getGradientStyle = (width: number | undefined, colors: string[]): ViewStyle => {
+  const gradient = `linear-gradient(90deg, ${colors.join(', ')})`;
+  return {
+    ...StyleSheet.absoluteFillObject,
+    width,
+    experimental_backgroundImage: gradient,
+    backgroundImage: gradient,
+  } as ViewStyle;
+};
 
 const getItemStyle = ({
   children: _,
