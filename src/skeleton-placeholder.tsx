@@ -1,4 +1,3 @@
-import MaskedView from '@react-native-masked-view/masked-view';
 import * as React from 'react';
 import {
   Animated,
@@ -87,11 +86,11 @@ const SkeletonPlaceholder: React.FC<SkeletonPlaceholderProps> & {
     return () => loop.stop();
   }, [isAnimationReady, speed]);
 
+  const rootRef = React.useRef<View>(null);
+
   const animatedGradientStyle = React.useMemo(() => {
     const animationWidth = WINDOW_WIDTH + (shimmerWidth ?? 0);
     return {
-      ...StyleSheet.absoluteFillObject,
-      flexDirection: 'row' as const,
       transform: [
         {
           translateX: animatedValueRef.current.interpolate({
@@ -121,30 +120,83 @@ const SkeletonPlaceholder: React.FC<SkeletonPlaceholderProps> & {
     [highlightColor],
   );
 
-  if (!enabled || !placeholders) return children;
-
-  if (!layout?.width || !layout.height)
-    return <View onLayout={(event) => setLayout(event.nativeEvent.layout)}>{placeholders}</View>;
-
   // Use the highlight color with zero alpha (instead of `transparent`) so the
   // gradient fades smoothly without a grey band on every platform.
+  const gradientStyle = React.useMemo(
+    () => getGradientStyle(shimmerWidth, [transparentColor, highlightColor, transparentColor]),
+    [shimmerWidth, transparentColor, highlightColor],
+  );
+
+  const shimmerContext = React.useMemo<ShimmerContextValue>(
+    () => ({
+      rootRef,
+      rootWidth: layout?.width ?? 0,
+      animatedStyle: isAnimationReady ? animatedGradientStyle : null,
+      gradientStyle,
+    }),
+    [layout?.width, isAnimationReady, animatedGradientStyle, gradientStyle],
+  );
+
+  if (!enabled || !placeholders) return children;
 
   return (
-    <MaskedView style={{height: layout.height, width: layout.width}} maskElement={placeholders}>
-      <View style={[StyleSheet.absoluteFill, {backgroundColor}]} />
+    <ShimmerContext.Provider value={shimmerContext}>
+      <View ref={rootRef} onLayout={(event) => setLayout(event.nativeEvent.layout)}>
+        {placeholders}
+      </View>
+    </ShimmerContext.Provider>
+  );
+};
 
-      {isAnimationReady && highlightColor !== undefined && transparentColor !== undefined && (
-        <Animated.View style={animatedGradientStyle}>
-          <View
-            style={getGradientStyle(shimmerWidth, [
-              transparentColor,
-              highlightColor,
-              transparentColor,
-            ])}
-          />
+type ShimmerContextValue = {
+  rootRef: React.RefObject<View>;
+  rootWidth: number;
+  animatedStyle: object | null;
+  gradientStyle: ViewStyle;
+};
+
+const ShimmerContext = React.createContext<ShimmerContextValue | null>(null);
+
+/**
+ * A single placeholder block. It clips its own copy of the shimmer (overflow: hidden) and shifts
+ * that copy by its x offset from the skeleton root, so all blocks show one continuous sweep —
+ * the same effect a mask over the whole skeleton would give, without a native masking library.
+ */
+const PlaceholderBlock: React.FC<{style: StyleProp<ViewStyle>}> = ({style}) => {
+  const ctx = React.useContext(ShimmerContext);
+  const ref = React.useRef<View>(null);
+  const [offsetX, setOffsetX] = React.useState<number>();
+
+  const measure = React.useCallback(() => {
+    const root = ctx?.rootRef.current;
+    const node = ref.current;
+    if (!root || !node) return;
+    node.measureLayout(
+      root as any,
+      (x: number) => setOffsetX(x),
+      () => {},
+    );
+  }, [ctx?.rootRef]);
+
+  // Re-measure when the root resizes, since a parent can move without this block's own layout changing.
+  React.useEffect(measure, [measure, ctx?.rootWidth]);
+
+  const showShimmer = Boolean(ctx?.animatedStyle && ctx.rootWidth && offsetX !== undefined);
+
+  return (
+    <View ref={ref} style={style} onLayout={measure}>
+      {showShimmer && ctx && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.shimmerTrack,
+            {left: -(offsetX as number), width: ctx.rootWidth},
+            ctx.animatedStyle,
+          ]}>
+          <View style={ctx.gradientStyle} />
         </Animated.View>
       )}
-    </MaskedView>
+    </View>
   );
 };
 
@@ -220,15 +272,13 @@ const transformToPlaceholder = (
         element,
       });
 
+    if (isPlaceholder) return <PlaceholderBlock key={index} style={finalStyle} />;
+
     return (
       <View
         key={index}
         style={finalStyle}
-        children={
-          isPlaceholder
-            ? undefined
-            : transformToPlaceholder(element.props.children, backgroundColor, borderRadius)
-        }
+        children={transformToPlaceholder(element.props.children, backgroundColor, borderRadius)}
       />
     );
   });
@@ -240,6 +290,12 @@ const styles = StyleSheet.create({
   },
   placeholder: {
     overflow: 'hidden',
+  },
+  shimmerTrack: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    flexDirection: 'row',
   },
 });
 

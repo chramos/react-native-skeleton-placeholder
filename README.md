@@ -9,32 +9,7 @@ Android and iOS
 
 ### Installation
 
-> Note: This package requires **@react-native-masked-view/masked-view** and **React Native 0.76+ with the New Architecture**. The shimmer uses React Native's built-in `linear-gradient` background, so `react-native-linear-gradient` is no longer needed.
-
-###### Step #1
-
-Using yarn:
-
-```bash
-yarn add @react-native-masked-view/masked-view
-```
-
-Using npm:
-
-```bash
-npm install @react-native-masked-view/masked-view --save
-```
-
-Then:
-
-```bash
-cd ios
-pod install
-```
-
-&nbsp;&nbsp;
-
-###### Step #2
+> Note: This package requires **React Native 0.76+ with the New Architecture**. It has no native dependencies: the shimmer uses React Native's built-in `linear-gradient` background, so neither `react-native-linear-gradient` nor `@react-native-masked-view/masked-view` is needed.
 
 Using yarn:
 
